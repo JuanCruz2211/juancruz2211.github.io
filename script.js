@@ -1,16 +1,20 @@
 /* ═══════════════════════════════════════════════════════
-   JUAN CRUZ ESCOBAR — Portfolio JavaScript
-   Vanilla JS — No dependencies
+   JUAN CRUZ ESCOBAR — Portfolio Interactive Behavior
+   Vanilla JS — Progressive enhancement, zero dependencies
    ═══════════════════════════════════════════════════════ */
 
 ;(function () {
   'use strict';
 
+  const prefersReducedMotion = window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if (!prefersReducedMotion) {
+    document.documentElement.classList.add('js-enabled');
+  }
+
   /* ─── UTILITIES ────────────────────────────────────── */
 
-  /**
-   * Debounce helper — limits how often `fn` fires.
-   */
   function debounce(fn, ms) {
     let timer;
     return function () {
@@ -19,34 +23,8 @@
     };
   }
 
-  /**
-   * Select helper
-   */
   const $ = (sel, ctx) => (ctx || document).querySelector(sel);
   const $$ = (sel, ctx) => [...(ctx || document).querySelectorAll(sel)];
-
-  /* ─── PRELOADER ────────────────────────────────────── */
-
-  function initPreloader() {
-    const preloader = $('#preloader');
-    if (!preloader) return;
-
-    const hide = () => {
-      preloader.classList.add('hidden');
-      document.body.style.overflow = '';
-    };
-
-    // Block scroll while loading
-    document.body.style.overflow = 'hidden';
-
-    // Hide after animation (min 2s, or when page loads, whichever is later)
-    window.addEventListener('load', () => {
-      setTimeout(hide, 1800);
-    });
-
-    // Fallback: hide after 4s no matter what
-    setTimeout(hide, 4000);
-  }
 
   /* ─── NAVBAR ───────────────────────────────────────── */
 
@@ -54,18 +32,13 @@
     const header = $('#header');
     if (!header) return;
 
-    const SCROLL_THRESHOLD = 60;
-
+    const SCROLL_THRESHOLD = 48;
     const onScroll = () => {
-      if (window.scrollY > SCROLL_THRESHOLD) {
-        header.classList.add('scrolled');
-      } else {
-        header.classList.remove('scrolled');
-      }
+      header.classList.toggle('scrolled', window.scrollY > SCROLL_THRESHOLD);
     };
 
     window.addEventListener('scroll', debounce(onScroll, 10), { passive: true });
-    onScroll(); // run once on init
+    onScroll();
   }
 
   /* ─── ACTIVE NAV LINK ──────────────────────────────── */
@@ -73,22 +46,23 @@
   function initActiveLink() {
     const sections = $$('section[id]');
     const links = $$('.nav__link');
-    if (!sections.length || !links.length) return;
+    if (!sections.length || !links.length || !('IntersectionObserver' in window)) return;
 
-    const opts = { rootMargin: '-40% 0px -55% 0px', threshold: 0 };
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const id = entry.target.getAttribute('id');
+            links.forEach((link) => {
+              link.classList.toggle('active', link.getAttribute('href') === '#' + id);
+            });
+          }
+        });
+      },
+      { rootMargin: '-40% 0px -55% 0px', threshold: 0 }
+    );
 
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          const id = entry.target.getAttribute('id');
-          links.forEach((link) => {
-            link.classList.toggle('active', link.getAttribute('href') === '#' + id);
-          });
-        }
-      });
-    }, opts);
-
-    sections.forEach((s) => observer.observe(s));
+    sections.forEach((sec) => observer.observe(sec));
   }
 
   /* ─── MOBILE MENU ──────────────────────────────────── */
@@ -98,7 +72,6 @@
     const menu = $('#navMenu');
     if (!toggle || !menu) return;
 
-    // Create overlay element
     const overlay = document.createElement('div');
     overlay.className = 'nav__overlay';
     overlay.setAttribute('aria-hidden', 'true');
@@ -121,158 +94,158 @@
     }
 
     toggle.addEventListener('click', () => {
-      const isOpen = menu.classList.contains('open');
-      isOpen ? closeMenu() : openMenu();
+      menu.classList.contains('open') ? closeMenu() : openMenu();
     });
 
-    // Close when clicking a menu link
-    $$('.nav__link', menu).forEach((link) => {
-      link.addEventListener('click', closeMenu);
-    });
-
-    // Close when clicking overlay
+    $$('.nav__link', menu).forEach((link) => link.addEventListener('click', closeMenu));
     overlay.addEventListener('click', closeMenu);
-
-    // Close on Escape
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && menu.classList.contains('open')) closeMenu();
     });
   }
 
-  /* ─── SMOOTH SCROLL ────────────────────────────────── */
+  /* ─── SMOOTH SCROLL & CASE PREFILL ─────────────────── */
 
   function initSmoothScroll() {
+    const messageInput = $('#contactMessage');
+    const nameInput = $('#contactName');
+
     $$('a[href^="#"]').forEach((anchor) => {
       anchor.addEventListener('click', (e) => {
         const id = anchor.getAttribute('href');
-        if (id === '#') return;
+        if (!id || id === '#') return;
         const target = $(id);
         if (!target) return;
 
         e.preventDefault();
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        target.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'start' });
+
+        const prefill = anchor.dataset.prefill;
+        if (prefill && messageInput) {
+          if (!messageInput.value.trim()) {
+            messageInput.value = `Hola Juan Cruz, me interesa conversar sobre ${prefill}.`;
+          }
+          if (nameInput) {
+            setTimeout(() => nameInput.focus({ preventScroll: true }), 250);
+          }
+        }
       });
     });
   }
 
-  /* ─── TYPING EFFECT ────────────────────────────────── */
+  /* ─── PROGRESSIVE TYPING DETAIL ────────────────────── */
 
   function initTypingEffect() {
     const el = $('#typingText');
-    if (!el) return;
+    if (!el || prefersReducedMotion) return;
 
     const phrases = [
-      'Desarrollador Web',
-      'Diseño Responsivo',
-      'Experiencias Digitales',
+      'Motores deterministas, flujos automatizados y plataformas listas para producción',
+      'Backend Python con arquitectura hexagonal y pruebas automatizadas',
+      'Integraciones ERP con Odoo y Dux conectadas a ventas y stock',
+      'Automatización con IA para eliminar tareas operativas manuales',
     ];
 
     let phraseIdx = 0;
-    let charIdx = 0;
-    let isDeleting = false;
-    let typeSpeed = 90;
+    let charIdx = phrases[0].length;
+    let isDeleting = true;
 
-    function type() {
+    function tick() {
       const current = phrases[phraseIdx];
+      let delay = isDeleting ? 30 : 55;
 
       if (isDeleting) {
-        el.textContent = current.substring(0, charIdx - 1);
-        charIdx--;
-        typeSpeed = 45;
+        charIdx = Math.max(0, charIdx - 1);
+        el.textContent = current.substring(0, charIdx);
+        if (charIdx === 0) {
+          isDeleting = false;
+          phraseIdx = (phraseIdx + 1) % phrases.length;
+          delay = 320;
+        }
       } else {
-        el.textContent = current.substring(0, charIdx + 1);
-        charIdx++;
-        typeSpeed = 90;
+        charIdx = Math.min(current.length, charIdx + 1);
+        el.textContent = current.substring(0, charIdx);
+        if (charIdx === current.length) {
+          isDeleting = true;
+          delay = 2600;
+        }
       }
 
-      if (!isDeleting && charIdx === current.length) {
-        // Pause at end of word
-        typeSpeed = 2000;
-        isDeleting = true;
-      } else if (isDeleting && charIdx === 0) {
-        isDeleting = false;
-        phraseIdx = (phraseIdx + 1) % phrases.length;
-        typeSpeed = 400;
-      }
-
-      setTimeout(type, typeSpeed);
+      setTimeout(tick, delay);
     }
 
-    // Start after a short delay
-    setTimeout(type, 1200);
+    setTimeout(tick, 2400);
   }
 
-  /* ─── SCROLL ANIMATIONS (Intersection Observer) ──── */
+  /* ─── SCROLL ANIMATIONS ────────────────────────────── */
 
   function initScrollAnimations() {
     const els = $$('.animate-on-scroll');
     if (!els.length) return;
 
-    const opts = { rootMargin: '0px 0px -80px 0px', threshold: 0.1 };
-
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('visible');
-          observer.unobserve(entry.target); // only animate once
-        }
-      });
-    }, opts);
-
-    els.forEach((el) => observer.observe(el));
-  }
-
-  /* ─── STATS COUNTER ────────────────────────────────── */
-
-  function initStatsCounter() {
-    const section = $('#statsSection');
-    if (!section) return;
-
-    let counted = false;
-
-    function animateCounters() {
-      if (counted) return;
-      counted = true;
-
-      $$('.stat-card__number', section).forEach((counter) => {
-        const target = parseInt(counter.dataset.target, 10);
-        const duration = 2000; // ms
-        const start = performance.now();
-
-        function step(now) {
-          const elapsed = now - start;
-          const progress = Math.min(elapsed / duration, 1);
-          // easeOutQuart for smooth deceleration
-          const eased = 1 - Math.pow(1 - progress, 4);
-          counter.textContent = Math.floor(eased * target);
-
-          if (progress < 1) {
-            requestAnimationFrame(step);
-          } else {
-            counter.textContent = target;
-          }
-        }
-
-        requestAnimationFrame(step);
-      });
+    if (prefersReducedMotion || !('IntersectionObserver' in window)) {
+      els.forEach((el) => el.classList.add('visible'));
+      return;
     }
 
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
           if (entry.isIntersecting) {
-            animateCounters();
+            entry.target.classList.add('visible');
             observer.unobserve(entry.target);
           }
         });
       },
-      { threshold: 0.3 }
+      { rootMargin: '0px 0px -60px 0px', threshold: 0.08 }
     );
 
-    observer.observe(section);
+    els.forEach((el) => observer.observe(el));
   }
 
-  /* ─── CONTACT FORM ─────────────────────────────────── */
+  /* ─── PROGRESSIVE NUMERIC HIGHLIGHT ────────────────── */
+
+  function initStatsCounter() {
+    const targets = $$('[data-animate-number]');
+    if (!targets.length || prefersReducedMotion || !('IntersectionObserver' in window)) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          const el = entry.target;
+          const endVal = parseInt(el.dataset.animateNumber || '0', 10);
+          const suffix = el.dataset.suffix || '';
+          if (endVal <= 1) {
+            observer.unobserve(el);
+            return;
+          }
+
+          const duration = 900;
+          const start = performance.now();
+          const step = (now) => {
+            const progress = Math.min((now - start) / duration, 1);
+            const eased = 1 - Math.pow(1 - progress, 3);
+            const current = Math.max(1, Math.round(1 + (endVal - 1) * eased));
+            el.textContent = `${current}${suffix}`;
+            if (progress < 1) {
+              requestAnimationFrame(step);
+            } else {
+              el.textContent = `${endVal}${suffix}`;
+            }
+          };
+
+          requestAnimationFrame(step);
+          observer.unobserve(el);
+        });
+      },
+      { threshold: 0.35 }
+    );
+
+    targets.forEach((el) => observer.observe(el));
+  }
+
+  /* ─── CONTACT FORM WITH RESILIENT FALLBACK ─────────── */
 
   function initContactForm() {
     const form = $('#contactForm');
@@ -281,92 +254,126 @@
     const nameInput = $('#contactName');
     const emailInput = $('#contactEmail');
     const messageInput = $('#contactMessage');
+    const honeyInput = $('input[name="_honey"]', form);
     const submitBtn = $('#submitBtn');
     const successMsg = $('#formSuccess');
+    const fallbackBox = $('#formFallback');
+    const mailtoFallback = $('#mailtoFallback');
+    const copyEmailBtn = $('#copyEmailBtn');
+    const copyEmailStatus = $('#copyEmailStatus');
 
-    function validateEmail(email) {
-      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-    }
+    const DIRECT_EMAIL = 'juancruz311567@gmail.com';
+    const ajaxEndpoint = form.dataset.ajaxEndpoint || `https://formsubmit.co/ajax/${DIRECT_EMAIL}`;
+
+    const validateEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
     function setError(field, show) {
       const group = field.closest('.form-group');
-      if (show) {
-        group.classList.add('has-error');
-        field.classList.add('error');
-      } else {
-        group.classList.remove('has-error');
-        field.classList.remove('error');
-      }
+      if (!group) return;
+      group.classList.toggle('has-error', show);
+      field.classList.toggle('error', show);
+      field.setAttribute('aria-invalid', show ? 'true' : 'false');
     }
 
-    // Clear error on input
+    function updateMailtoHref() {
+      if (!mailtoFallback) return;
+      const name = nameInput.value.trim();
+      const email = emailInput.value.trim();
+      const message = messageInput.value.trim();
+      const subject = encodeURIComponent(`Consulta desde Portfolio${name ? ' — ' + name : ''}`);
+      const bodyParts = [
+        name ? `Nombre: ${name}` : '',
+        email ? `Email: ${email}` : '',
+        message ? `\nMensaje:\n${message}` : '',
+      ].filter(Boolean);
+      const body = encodeURIComponent(bodyParts.join('\n'));
+      mailtoFallback.setAttribute('href', `mailto:${DIRECT_EMAIL}?subject=${subject}&body=${body}`);
+    }
+
     [nameInput, emailInput, messageInput].forEach((input) => {
+      if (!input) return;
       input.addEventListener('input', () => setError(input, false));
     });
 
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      let valid = true;
+    if (copyEmailBtn) {
+      copyEmailBtn.addEventListener('click', () => {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(DIRECT_EMAIL)
+            .then(() => {
+              if (copyEmailStatus) copyEmailStatus.textContent = `Copiado: ${DIRECT_EMAIL}`;
+            })
+            .catch(() => {
+              if (copyEmailStatus) copyEmailStatus.textContent = `Email directo: ${DIRECT_EMAIL}`;
+            });
+        } else if (copyEmailStatus) {
+          copyEmailStatus.textContent = `Email directo: ${DIRECT_EMAIL}`;
+        }
+      });
+    }
 
-      // Validate name
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (honeyInput && honeyInput.value.trim()) return;
+
+      let valid = true;
       if (!nameInput.value.trim()) {
         setError(nameInput, true);
         valid = false;
       }
-
-      // Validate email
       if (!validateEmail(emailInput.value.trim())) {
         setError(emailInput, true);
         valid = false;
       }
-
-      // Validate message
       if (!messageInput.value.trim()) {
         setError(messageInput, true);
         valid = false;
       }
-
       if (!valid) return;
 
-      // Enviar datos reales a formsubmit.co
+      successMsg?.classList.remove('show');
+      fallbackBox?.classList.remove('show');
       submitBtn.classList.add('loading');
       submitBtn.disabled = true;
 
-      fetch("https://formsubmit.co/ajax/juancruz311567@gmail.com", {
-        method: "POST",
-        headers: { 
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
+
+      try {
+        const res = await fetch(ajaxEndpoint, {
+          method: 'POST',
+          headers: {
             'Content-Type': 'application/json',
-            'Accept': 'application/json'
-        },
-        body: JSON.stringify({
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
             Nombre: nameInput.value.trim(),
             Email: emailInput.value.trim(),
             Mensaje: messageInput.value.trim(),
-            _subject: "Nuevo mensaje de contacto desde tu Portfolio!"
-        })
-      })
-      .then(response => response.json())
-      .then(data => {
-        submitBtn.classList.remove('loading');
-        submitBtn.disabled = false;
-        
-        if (data.success === "true" || data.success) {
-            successMsg.classList.add('show');
-            form.reset();
-            // Ocultar mensaje despues de 5s
-            setTimeout(() => {
-              successMsg.classList.remove('show');
-            }, 5000);
+            _subject: 'Nuevo mensaje de contacto desde tu Portfolio B2B',
+            _template: 'table',
+          }),
+          signal: controller.signal,
+        });
+
+        clearTimeout(timeoutId);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+
+        if (data.success === true || data.success === 'true') {
+          successMsg?.classList.add('show');
+          form.reset();
+          setTimeout(() => successMsg?.classList.remove('show'), 6000);
         } else {
-            alert("Hubo un problema al enviar el mensaje. Intenta nuevamente.");
+          throw new Error('Form provider returned unsuccessful status');
         }
-      })
-      .catch(error => {
+      } catch (_err) {
+        clearTimeout(timeoutId);
+        updateMailtoHref();
+        fallbackBox?.classList.add('show');
+      } finally {
         submitBtn.classList.remove('loading');
         submitBtn.disabled = false;
-        console.error(error);
-        alert("Ocurrió un error en el servidor. Por favor, escribime directamente a mi email.");
-      });
+      }
     });
   }
 
@@ -374,9 +381,10 @@
 
   function initParticles() {
     const container = $('#heroParticles');
-    if (!container) return;
+    if (!container || prefersReducedMotion) return;
 
-    const PARTICLE_COUNT = 30;
+    const PARTICLE_COUNT = 24;
+    const frag = document.createDocumentFragment();
 
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       const p = document.createElement('div');
@@ -384,7 +392,7 @@
 
       const size = Math.random() * 3 + 1;
       const left = Math.random() * 100;
-      const delay = Math.random() * 15;
+      const delay = Math.random() * 14;
       const duration = Math.random() * 10 + 12;
 
       p.style.cssText = `
@@ -396,48 +404,46 @@
         animation-duration: ${duration}s;
         opacity: 0;
       `;
-
-      container.appendChild(p);
+      frag.appendChild(p);
     }
+
+    container.appendChild(frag);
   }
 
-  /* ─── PARALLAX-LIKE HERO EFFECT ────────────────────── */
+  /* ─── HERO PARALLAX ────────────────────────────────── */
 
   function initHeroParallax() {
     const hero = $('.hero__content');
     const geo = $('.hero__geo');
-    if (!hero || !geo) return;
+    if (!hero || !geo || prefersReducedMotion) return;
 
     let ticking = false;
-
     window.addEventListener(
       'scroll',
       () => {
-        if (!ticking) {
-          requestAnimationFrame(() => {
-            const scrollY = window.scrollY;
-            const heroHeight = hero.closest('.hero').offsetHeight;
+        if (ticking) return;
+        requestAnimationFrame(() => {
+          const scrollY = window.scrollY;
+          const section = hero.closest('.hero');
+          const heroHeight = section ? section.offsetHeight : 0;
 
-            if (scrollY < heroHeight) {
-              const factor = scrollY / heroHeight;
-              hero.style.transform = `translateY(${scrollY * 0.15}px)`;
-              hero.style.opacity = 1 - factor * 0.6;
-              geo.style.transform = `translateY(${scrollY * 0.08}px)`;
-            }
-
-            ticking = false;
-          });
-          ticking = true;
-        }
+          if (heroHeight > 0 && scrollY < heroHeight) {
+            const factor = scrollY / heroHeight;
+            hero.style.transform = `translateY(${scrollY * 0.14}px)`;
+            hero.style.opacity = String(1 - factor * 0.55);
+            geo.style.transform = `translateY(${scrollY * 0.07}px)`;
+          }
+          ticking = false;
+        });
+        ticking = true;
       },
       { passive: true }
     );
   }
 
-  /* ─── INIT EVERYTHING ──────────────────────────────── */
+  /* ─── INIT ─────────────────────────────────────────── */
 
   function init() {
-    initPreloader();
     initNavbar();
     initActiveLink();
     initMobileMenu();
@@ -450,7 +456,6 @@
     initHeroParallax();
   }
 
-  // Start when DOM is ready
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
   } else {
