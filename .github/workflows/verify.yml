@@ -31,6 +31,7 @@ jobs:
             exit 1
           fi
           "$CHROME_PATH" --version
+          echo "CHROME_BIN=$CHROME_PATH" >> "$GITHUB_ENV"
 
       - name: Run static and headless browser verification gate
         run: python scripts/verify.py --ci

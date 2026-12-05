@@ -19,6 +19,7 @@ Load this skill before merging to `main`, pushing to GitHub Pages, or approving 
 - When verifying `loading="lazy"` images in headless browser E2E, scroll each image into view (`scrollIntoView`) and await `load` before asserting `complete && naturalWidth > 0`.
 - When running headless Chrome on Windows with `--user-data-dir`, terminate and `wait()` the browser process BEFORE cleaning up the temp directory and use `ignore_cleanup_errors=True` so locked `No_Vary_Search` cache files do not raise `PermissionError`.
 - In GitHub Actions bash steps, capture the browser path with `CHROME_PATH="$(command -v ...)"` before invoking `"$CHROME_PATH" --version`; never invoke flags directly after a subshell `(command -v ...)` which causes bash syntax exit 2.
+- Headless Chrome in Linux CI (`ubuntu-latest`) MUST pass `--disable-dev-shm-usage`, `--disable-setuid-sandbox`, and clean-startup flags (`--no-first-run`, `--no-default-browser-check`), and capture `stderr` for both `DevTools listening on ws://...` endpoint fallback and failure diagnostics rather than sending `stderr` to `DEVNULL`.
 - Every structural bug, SEO/SSR regression, or asset issue caught during release gating MUST update the relevant `SKILL.md` before sign-off.
 
 ## Decision Gates

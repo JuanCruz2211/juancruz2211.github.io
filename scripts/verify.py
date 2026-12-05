@@ -738,10 +738,52 @@ class _QuietHandler(SimpleHTTPRequestHandler):
         return
 
 
+DEVTOOLS_WS_RE = re.compile(r"DevTools listening on ws://(?:127\.0\.0\.1|localhost):(\d+)(/devtools/browser/\S+)")
+
+
 def _find_browser() -> str | None:
     for candidate in CHROME_CANDIDATES:
         if candidate and Path(candidate).is_file():
             return candidate
+    return None
+
+
+def _drain_stderr(
+    stream: Any,
+    lines: list[str],
+    lock: threading.Lock,
+) -> None:
+    """Collect browser stderr without blocking pipe buffers."""
+    try:
+        for raw_line in stream:
+            cleaned = raw_line.rstrip("\r\n")
+            if cleaned:
+                with lock:
+                    lines.append(cleaned)
+    except (OSError, ValueError):
+        pass
+
+
+def _read_cdp_endpoint(
+    port_file: Path,
+    stderr_lines: list[str],
+    lock: threading.Lock,
+) -> tuple[int, str] | None:
+    """Resolve CDP port and WebSocket path from DevToolsActivePort or stderr."""
+    if port_file.is_file():
+        try:
+            parts = [ln.strip() for ln in port_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            if len(parts) >= 2 and parts[0].isdigit():
+                return int(parts[0]), parts[1]
+        except OSError:
+            pass
+
+    with lock:
+        snapshot = list(stderr_lines)
+    for line in snapshot:
+        match = DEVTOOLS_WS_RE.search(line)
+        if match:
+            return int(match.group(1)), match.group(2)
     return None
 
 
@@ -769,6 +811,9 @@ def check_browser_e2e(*, ci_mode: bool) -> CheckResult:
     offline_external_notes = 0
     proc: subprocess.Popen[str] | None = None
     cdp: CdpWebSocketClient | None = None
+    stderr_lines: list[str] = []
+    stderr_lock = threading.Lock()
+    stderr_thread: threading.Thread | None = None
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as user_dir:
         try:
@@ -776,24 +821,58 @@ def check_browser_e2e(*, ci_mode: bool) -> CheckResult:
                 browser,
                 "--headless=new",
                 "--no-sandbox",
+                "--disable-setuid-sandbox",
+                "--disable-dev-shm-usage",
                 "--disable-gpu",
                 "--disable-extensions",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-background-networking",
+                "--disable-component-update",
+                "--disable-default-apps",
+                "--disable-sync",
+                "--metrics-recording-only",
+                "--mute-audio",
                 "--remote-debugging-port=0",
                 "--remote-allow-origins=*",
                 f"--user-data-dir={user_dir}",
                 "about:blank",
             ]
-            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            if proc.stderr is not None:
+                stderr_thread = threading.Thread(
+                    target=_drain_stderr,
+                    args=(proc.stderr, stderr_lines, stderr_lock),
+                    daemon=True,
+                )
+                stderr_thread.start()
+
             port_file = Path(user_dir) / "DevToolsActivePort"
-            deadline = time.monotonic() + 8.0
-            while not port_file.exists():
-                if time.monotonic() > deadline or proc.poll() is not None:
-                    raise RuntimeError("Headless browser failed to expose DevToolsActivePort")
+            startup_timeout = 10.0 if ci_mode else 8.0
+            deadline = time.monotonic() + startup_timeout
+            endpoint: tuple[int, str] | None = None
+            while endpoint is None:
+                endpoint = _read_cdp_endpoint(port_file, stderr_lines, stderr_lock)
+                if endpoint is not None:
+                    break
+                exit_code = proc.poll()
+                if time.monotonic() > deadline or exit_code is not None:
+                    with stderr_lock:
+                        tail = " | ".join(stderr_lines[-10:])
+                    raise RuntimeError(
+                        "Headless browser failed to expose DevToolsActivePort "
+                        f"(exit_code={exit_code}, stderr={tail or '<empty>'})"
+                    )
                 time.sleep(0.05)
 
-            lines = port_file.read_text(encoding="utf-8").splitlines()
-            cdp_port = int(lines[0])
-            cdp_path = lines[1]
+            cdp_port, cdp_path = endpoint
 
             cdp = CdpWebSocketClient("127.0.0.1", cdp_port, cdp_path)
             target_res = cdp.call("Target.createTarget", {"url": "about:blank"})
@@ -952,9 +1031,20 @@ def check_browser_e2e(*, ci_mode: bool) -> CheckResult:
             if proc is not None and proc.poll() is None:
                 proc.terminate()
                 try:
-                    proc.wait(timeout=4)
+                    proc.wait(timeout=2)
                 except subprocess.TimeoutExpired:
                     proc.kill()
+                    try:
+                        proc.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        pass
+            if proc is not None and proc.stderr is not None:
+                try:
+                    proc.stderr.close()
+                except OSError:
+                    pass
+            if stderr_thread is not None:
+                stderr_thread.join(timeout=0.5)
             server.shutdown()
             server.server_close()
 
