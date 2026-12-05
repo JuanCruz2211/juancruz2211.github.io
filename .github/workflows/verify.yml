@@ -25,11 +25,12 @@ jobs:
 
       - name: Ensure headless Chrome is available
         run: |
-          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
+          CHROME_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
+          if [ -z "$CHROME_PATH" ]; then
             echo "Chrome/Chromium not found on runner" >&2
             exit 1
           fi
-          (command -v google-chrome || command -v chromium) --version
+          "$CHROME_PATH" --version
 
       - name: Run static and headless browser verification gate
         run: python scripts/verify.py --ci
