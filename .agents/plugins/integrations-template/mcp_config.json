@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "github-template": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_PERSONAL_ACCESS_TOKEN}"
+      }
+    },
+    "postgres-readonly-template": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-postgres", "${POSTGRES_READONLY_URI}"],
+      "env": {
+        "DB_READONLY": "true"
+      }
+    },
+    "remote-streamable-http-template": {
+      "url": "https://mcp.example.invalid/mcp"
+    }
+  }
+}
